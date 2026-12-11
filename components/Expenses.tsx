@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Receipt, Zap, Trash2, CheckCircle2, Circle, Pencil, X as LucideX, TrendingUp, CalendarClock, Fuel, Plus, AlertTriangle } from 'lucide-react';
+import { Receipt, Zap, Trash2, CheckCircle2, Circle, Pencil, X as LucideX, TrendingUp, CalendarClock, Fuel, Plus, AlertTriangle, Copy, Loader2, AlertCircle, Check } from 'lucide-react';
 import { supabaseClient } from '../services/supabase';
 import { Month, Expense, PixExpense, AbastecimentoItem } from '../types';
 
@@ -7,6 +7,58 @@ interface ExpensesProps {
   currentMonth: Month;
   triggerAdd: number;
 }
+
+const MESES_NOMES = [
+  "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
+  "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"
+];
+
+const normalizeDesc = (desc: string | null | undefined) => (desc || '').trim().toLowerCase();
+
+const round2 = (n: number) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+
+const DEFAULT_PIX_TAX = 4.99;
+
+const formatTaxDisplay = (val: number) => round2(val).toFixed(2).replace('.', ',');
+
+const parseTaxInput = (raw: string): number => {
+  const cleaned = raw.replace(/[^\d.,]/g, '').replace(',', '.');
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : DEFAULT_PIX_TAX;
+};
+
+const getNextMonthInfo = (month: Month) => {
+  const idx = MESES_NOMES.indexOf((month.nome || '').trim().toUpperCase());
+  if (idx === -1) return null;
+  const nextIdx = (idx + 1) % 12;
+  const nextYear = idx === 11 ? month.ano + 1 : month.ano;
+  return {
+    idx,
+    nextIdx,
+    nextYear,
+    nextMonthName: MESES_NOMES[nextIdx]
+  };
+};
+
+const buildNextMonthDate = (originalDateStr: string | null | undefined, nextIdx: number, nextYear: number): string => {
+  let dDay = '01';
+  try {
+    if (originalDateStr) {
+      const parts = originalDateStr.split('T')[0].split('-');
+      if (parts.length === 3 && /^\d+$/.test(parts[2])) {
+        dDay = parts[2].padStart(2, '0');
+      }
+    }
+  } catch {
+    dDay = '01';
+  }
+  const maxDays = new Date(nextYear, nextIdx + 1, 0).getDate();
+  if (parseInt(dDay, 10) > maxDays) {
+    dDay = String(maxDays).padStart(2, '0');
+  }
+  const dMonth = String(nextIdx + 1).padStart(2, '0');
+  return `${nextYear}-${dMonth}-${dDay}`;
+};
 
 const formatDateSafe = (dateStr: string | null | undefined) => {
   if (!dateStr) return 'S/D';
@@ -27,7 +79,7 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [pixExpenses, setPixExpenses] = useState<PixExpense[]>([]);
   const [replicatedDescriptions, setReplicatedDescriptions] = useState<Set<string>>(new Set());
-  const [pixTax, setPixTax] = useState(4.99);
+  const [pixTax, setPixTax] = useState(DEFAULT_PIX_TAX);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -35,7 +87,8 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
     desc: '', 
     val: 'R$ 0,00', 
     date: new Date().toISOString().split('T')[0],
-    tax: 4.99,
+    tax: DEFAULT_PIX_TAX,
+    taxInput: formatTaxDisplay(DEFAULT_PIX_TAX),
     pago: false,
     programarProximo: false
   });
@@ -50,6 +103,18 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   });
   const [submittingAbastecimento, setSubmittingAbastecimento] = useState<boolean>(false);
   const [itemToDeleteAbastecimento, setItemToDeleteAbastecimento] = useState<AbastecimentoItem | null>(null);
+
+  // States para Replicação em Lote (Isolamento Estrito por Grupo)
+  const [batchConfirmGroup, setBatchConfirmGroup] = useState<'contas' | 'pix' | null>(null);
+  const [replicatingBatch, setReplicatingBatch] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast(prev => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
 
   const isGasolinaExpense = (desc: string) => {
     if (!desc) return false;
@@ -162,24 +227,40 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
     fetchData();
   }, [currentMonth, activeTab]);
 
+  const resetFormToDefault = () => {
+    setFormData({
+      desc: '',
+      val: 'R$ 0,00',
+      date: new Date().toISOString().split('T')[0],
+      tax: DEFAULT_PIX_TAX,
+      taxInput: formatTaxDisplay(DEFAULT_PIX_TAX),
+      pago: false,
+      programarProximo: false
+    });
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditingId(null);
+    resetFormToDefault();
+  };
+
   useEffect(() => {
     if (triggerAdd > 0) {
       setEditingId(null);
-      setFormData({ 
-        desc: '', 
-        val: 'R$ 0,00', 
-        date: new Date().toISOString().split('T')[0],
-        tax: 4.99,
-        pago: false,
-        programarProximo: false
-      });
+      resetFormToDefault();
       setShowModal(true);
     }
   }, [triggerAdd]);
 
   const fetchPixConfig = async () => {
     const { data } = await supabaseClient.from('configuracoes').select('*').eq('chave', 'taxa_pix').single();
-    if (data) setPixTax(parseFloat(data.valor));
+    if (data) {
+      const parsed = parseFloat(data.valor);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        setPixTax(parsed);
+      }
+    }
   };
 
   const fetchData = async () => {
@@ -204,19 +285,16 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
       }
 
       // Busca as descrições das despesas do próximo mês para destaque de replicação
-      const meses_nomes = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
-      let idx = meses_nomes.indexOf(currentMonth.nome.trim().toUpperCase());
-      if (idx !== -1) {
-        let nextIdx = (idx + 1) % 12;
-        let nextYear = idx === 11 ? currentMonth.ano + 1 : currentMonth.ano;
-        const nextMonthName = meses_nomes[nextIdx];
-
-        const { data: nextMonth } = await supabaseClient
+      const nextInfo = getNextMonthInfo(currentMonth);
+      if (nextInfo) {
+        const { data: yearMonths } = await supabaseClient
           .from('meses')
           .select('*')
-          .ilike('nome', nextMonthName)
-          .eq('ano', nextYear)
-          .maybeSingle();
+          .eq('ano', nextInfo.nextYear);
+
+        const nextMonth = (yearMonths || []).find(
+          (m: Month) => (m.nome || '').trim().toUpperCase() === nextInfo.nextMonthName
+        );
 
         if (nextMonth) {
           const table = activeTab === 'contas' ? 'despesas_contas' : 'despesas_pix_credito';
@@ -226,7 +304,7 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
             .eq('mes_id', nextMonth.id);
 
           if (nextExpenses) {
-            const descs = new Set(nextExpenses.map(item => item.descricao));
+            const descs = new Set(nextExpenses.map((item: { descricao: string }) => normalizeDesc(item.descricao)));
             setReplicatedDescriptions(descs);
           } else {
             setReplicatedDescriptions(new Set());
@@ -241,6 +319,186 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
       console.error("Erro no fetchData:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const getOrCreateNextMonth = async (nextMonthName: string, nextYear: number): Promise<Month | null> => {
+    const { data: yearMonths } = await supabaseClient
+      .from('meses')
+      .select('*')
+      .eq('ano', nextYear);
+
+    const existing = (yearMonths || []).find(
+      (m: Month) => (m.nome || '').trim().toUpperCase() === nextMonthName
+    );
+
+    if (existing) return existing;
+
+    try {
+      const { data: created, error } = await supabaseClient
+        .from('meses')
+        .insert([{ nome: nextMonthName, ano: nextYear, status: 'provisionamento' }])
+        .select()
+        .single();
+
+      if (!error && created) return created;
+
+      const { data: createdAtivo } = await supabaseClient
+        .from('meses')
+        .insert([{ nome: nextMonthName, ano: nextYear, status: 'ativo' }])
+        .select()
+        .single();
+
+      return createdAtivo || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleOpenBatchModal = (group: 'contas' | 'pix') => {
+    if (loading || replicatingBatch || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
+
+    const groupItems = group === 'pix' ? pixExpenses : expenses;
+    const groupLabel = group === 'pix' ? 'PIX' : 'Fixas';
+
+    if (groupItems.length === 0) {
+      showToast(`Não há despesas no grupo ${groupLabel} para replicar.`, 'info');
+      return;
+    }
+
+    const pendingItems = groupItems.filter(
+      item => !replicatedDescriptions.has(normalizeDesc(item.descricao))
+    );
+
+    if (pendingItems.length === 0) {
+      const nextInfo = getNextMonthInfo(currentMonth);
+      const nextLabel = nextInfo ? `${nextInfo.nextMonthName}/${nextInfo.nextYear}` : 'o próximo mês';
+      showToast(`Todas as ${groupItems.length} despesas de ${groupLabel} já estão replicadas em ${nextLabel}.`, 'info');
+      return;
+    }
+
+    setBatchConfirmGroup(group);
+  };
+
+  const handleConfirmBatchReplication = async () => {
+    if (!batchConfirmGroup || replicatingBatch || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
+
+    const targetGroup = batchConfirmGroup;
+    const table = targetGroup === 'pix' ? 'despesas_pix_credito' : 'despesas_contas';
+    const groupLabel = targetGroup === 'pix' ? 'PIX' : 'Fixas';
+    const nextInfo = getNextMonthInfo(currentMonth);
+
+    if (!nextInfo) {
+      setBatchConfirmGroup(null);
+      showToast('Não foi possível identificar o próximo mês.', 'error');
+      return;
+    }
+
+    setReplicatingBatch(true);
+    try {
+      const nextMonth = await getOrCreateNextMonth(nextInfo.nextMonthName, nextInfo.nextYear);
+      if (!nextMonth || nextMonth.id === -1) {
+        throw new Error('Não foi possível localizar ou criar o mês de destino.');
+      }
+
+      // Busca isolada exclusivamente da tabela do grupo selecionado (PIX ou Fixas)
+      const { data: currentRows, error: fetchCurrentErr } = await supabaseClient
+        .from(table)
+        .select('*')
+        .eq('mes_id', currentMonth.id)
+        .order('data', { ascending: true })
+        .order('id', { ascending: true });
+
+      if (fetchCurrentErr) throw fetchCurrentErr;
+      const sourceRows = currentRows || [];
+
+      if (sourceRows.length === 0) {
+        setBatchConfirmGroup(null);
+        showToast(`Não há despesas no grupo ${groupLabel} para replicar.`, 'info');
+        return;
+      }
+
+      // Proteção contra duplicidade no mês de destino (isolado por grupo)
+      const { data: existingNextRows, error: fetchNextErr } = await supabaseClient
+        .from(table)
+        .select('descricao')
+        .eq('mes_id', nextMonth.id);
+
+      if (fetchNextErr) throw fetchNextErr;
+
+      const existingNextSet = new Set(
+        (existingNextRows || []).map((row: { descricao: string }) => normalizeDesc(row.descricao))
+      );
+
+      const payloads: any[] = [];
+      for (const item of sourceRows) {
+        const descKey = normalizeDesc(item.descricao);
+        if (!descKey || existingNextSet.has(descKey)) {
+          continue;
+        }
+        existingNextSet.add(descKey);
+
+        const nextDate = buildNextMonthDate(item.data, nextInfo.nextIdx, nextInfo.nextYear);
+
+        if (targetGroup === 'contas') {
+          payloads.push({
+            mes_id: nextMonth.id,
+            descricao: item.descricao,
+            valor: round2(Number(item.valor || 0)),
+            data: nextDate,
+            pago: false
+          });
+        } else {
+          const valOriginal = round2(Number(item.valor_original || 0));
+          const selectedTax = round2(Number(item.taxa_percentual ?? DEFAULT_PIX_TAX));
+          const finalVal = round2(valOriginal + valOriginal * (selectedTax / 100));
+          payloads.push({
+            mes_id: nextMonth.id,
+            descricao: item.descricao,
+            valor_original: valOriginal,
+            taxa_percentual: selectedTax,
+            valor_final: finalVal,
+            data: nextDate,
+            pago: false
+          });
+        }
+      }
+
+      if (payloads.length === 0) {
+        setBatchConfirmGroup(null);
+        await fetchData();
+        showToast(
+          `Todas as despesas de ${groupLabel} já estavam replicadas em ${nextInfo.nextMonthName}/${nextInfo.nextYear}.`,
+          'info'
+        );
+        return;
+      }
+
+      const { error: insertError } = await supabaseClient
+        .from(table)
+        .insert(payloads);
+
+      if (insertError) throw insertError;
+
+      const skippedCount = sourceRows.length - payloads.length;
+      setBatchConfirmGroup(null);
+      await fetchData();
+
+      if (skippedCount > 0) {
+        showToast(
+          `${payloads.length} ${payloads.length === 1 ? 'despesa' : 'despesas'} de ${groupLabel} replicada${payloads.length === 1 ? '' : 's'} para ${nextInfo.nextMonthName}/${nextInfo.nextYear} (${skippedCount} já existente${skippedCount === 1 ? '' : 's'} preservada${skippedCount === 1 ? '' : 's'}).`,
+          'success'
+        );
+      } else {
+        showToast(
+          `${payloads.length} ${payloads.length === 1 ? 'despesa' : 'despesas'} de ${groupLabel} replicada${payloads.length === 1 ? '' : 's'} para ${nextInfo.nextMonthName}/${nextInfo.nextYear} com status em aberto!`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      showToast(`Erro ao replicar grupo ${groupLabel}: ${err?.message || 'Falha na operação'}`, 'error');
+    } finally {
+      setReplicatingBatch(false);
     }
   };
 
@@ -310,11 +568,15 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   const openEditModal = (item: any) => {
     setEditingId(item.id);
     const numericVal = item.valor || item.valor_original || 0;
+    const itemTax = item.taxa_percentual !== undefined && item.taxa_percentual !== null
+      ? Number(item.taxa_percentual)
+      : DEFAULT_PIX_TAX;
     setFormData({
       desc: item.descricao,
       val: maskCurrency((numericVal * 100).toString()),
       date: item.data,
-      tax: item.taxa_percentual || pixTax,
+      tax: itemTax,
+      taxInput: formatTaxDisplay(itemTax),
       pago: !!item.pago,
       programarProximo: false // Inicializa como falso e busca dinamicamente
     });
@@ -418,9 +680,10 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
                     nextPayload.valor = val;
                     await supabaseClient.from('despesas_contas').insert([nextPayload]);
                   } else {
-                    const selectedTax = currentExpense.taxa_percentual || 4.99;
-                    const finalVal = val + (val * (selectedTax / 100));
-                    nextPayload.valor_original = val;
+                    const selectedTax = round2(Number(currentExpense.taxa_percentual ?? DEFAULT_PIX_TAX));
+                    const valRounded = round2(val);
+                    const finalVal = round2(valRounded + (valRounded * (selectedTax / 100)));
+                    nextPayload.valor_original = valRounded;
                     nextPayload.taxa_percentual = selectedTax;
                     nextPayload.valor_final = finalVal;
                     await supabaseClient.from('despesas_pix_credito').insert([nextPayload]);
@@ -460,16 +723,17 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
       };
 
       if (activeTab === 'contas') {
-        payload.valor = val;
+        payload.valor = round2(val);
         if (editingId) {
           await supabaseClient.from('despesas_contas').update(payload).eq('id', editingId);
         } else {
           await supabaseClient.from('despesas_contas').insert([payload]);
         }
       } else {
-        const selectedTax = formData.tax;
-        const finalVal = val + (val * (selectedTax / 100));
-        payload.valor_original = val;
+        const selectedTax = parseTaxInput(formData.taxInput);
+        const valRounded = round2(val);
+        const finalVal = round2(valRounded + (valRounded * (selectedTax / 100)));
+        payload.valor_original = valRounded;
         payload.taxa_percentual = selectedTax;
         payload.valor_final = finalVal;
         if (editingId) {
@@ -559,12 +823,13 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
                 };
 
                 if (activeTab === 'contas') {
-                  nextPayload.valor = val;
+                  nextPayload.valor = round2(val);
                   await supabaseClient.from('despesas_contas').insert([nextPayload]);
                 } else {
-                  const selectedTax = formData.tax;
-                  const finalVal = val + (val * (selectedTax / 100));
-                  nextPayload.valor_original = val;
+                  const selectedTax = parseTaxInput(formData.taxInput);
+                  const valRounded = round2(val);
+                  const finalVal = round2(valRounded + (valRounded * (selectedTax / 100)));
+                  nextPayload.valor_original = valRounded;
                   nextPayload.taxa_percentual = selectedTax;
                   nextPayload.valor_final = finalVal;
                   await supabaseClient.from('despesas_pix_credito').insert([nextPayload]);
@@ -577,19 +842,10 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
         }
       }
 
-      setShowModal(false);
-      setEditingId(null);
-      setFormData({ 
-        desc: '', 
-        val: 'R$ 0,00', 
-        date: new Date().toISOString().split('T')[0],
-        tax: 4.99,
-        pago: false,
-        programarProximo: false
-      });
+      closeModal();
       fetchData();
     } catch (err: any) {
-      alert("Erro ao salvar despesa: " + err.message);
+      showToast("Erro ao salvar despesa: " + (err?.message || 'Falha desconhecida'), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -609,6 +865,23 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   const currentTotalAberto = activeTab === 'contas' ? totalExpensesAberto : totalPixAberto;
 
   const canEdit = currentMonth.status !== 'fechado';
+
+  const nextMonthInfo = getNextMonthInfo(currentMonth);
+  const nextMonthLabel = nextMonthInfo ? `${nextMonthInfo.nextMonthName} ${nextMonthInfo.nextYear}` : 'Próximo Mês';
+
+  const currentGroupItems = activeTab === 'contas' ? expenses : pixExpenses;
+  const pendingReplicationCount = currentGroupItems.filter(
+    item => !replicatedDescriptions.has(normalizeDesc(item.descricao))
+  ).length;
+  const alreadyReplicatedCount = currentGroupItems.length - pendingReplicationCount;
+  const currentGroupLabel = activeTab === 'pix' ? 'PIX' : 'Fixas';
+
+  const batchModalItems = batchConfirmGroup === 'pix' ? pixExpenses : expenses;
+  const batchModalPendingCount = batchModalItems.filter(
+    item => !replicatedDescriptions.has(normalizeDesc(item.descricao))
+  ).length;
+  const batchModalAlreadyCount = batchModalItems.length - batchModalPendingCount;
+  const batchModalGroupLabel = batchConfirmGroup === 'pix' ? 'PIX' : 'Fixas';
 
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
@@ -664,6 +937,99 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
         )}
       </div>
 
+      {/* BARRA DE REPLICAÇÃO EM LOTE ISOLADA POR GRUPO (DESKTOP E MOBILE) */}
+      {!loading && canEdit && (
+        <>
+          {/* Desktop (hidden md:block) */}
+          <div className="hidden md:block">
+            <div className="bg-white px-5 py-3.5 rounded-3xl border border-gray-100 shadow-md shadow-gray-200/40 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`p-2.5 rounded-2xl shrink-0 ${activeTab === 'pix' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-800'}`}>
+                  <CalendarClock size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-gray-900 leading-tight">
+                    Replicar Grupo {currentGroupLabel} para {nextMonthLabel}
+                  </p>
+                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mt-0.5 truncate">
+                    {currentGroupItems.length === 0
+                      ? `Nenhuma despesa cadastrada em ${currentGroupLabel}`
+                      : pendingReplicationCount === 0
+                        ? `Todas as ${currentGroupItems.length} despesas de ${currentGroupLabel} já foram replicadas`
+                        : `${pendingReplicationCount} ${pendingReplicationCount === 1 ? 'despesa será replicada' : 'despesas serão replicadas'} em aberto${alreadyReplicatedCount > 0 ? ` (${alreadyReplicatedCount} já replicada${alreadyReplicatedCount === 1 ? '' : 's'})` : ''}`}
+                  </p>
+                </div>
+              </div>
+
+              {activeTab === 'pix' ? (
+                <button
+                  type="button"
+                  onClick={() => handleOpenBatchModal('pix')}
+                  disabled={loading || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
+                  title={pixExpenses.length === 0 ? 'Não há despesas no grupo PIX para replicar' : `Replicar todas as despesas do grupo PIX para ${nextMonthLabel}`}
+                  className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                >
+                  {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
+                  {replicatingBatch ? 'Replicando...' : 'Replicar todas (PIX)'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleOpenBatchModal('contas')}
+                  disabled={loading || replicatingBatch || expenses.length === 0 || currentMonth.id === -1}
+                  title={expenses.length === 0 ? 'Não há despesas no grupo Fixas para replicar' : `Replicar todas as despesas do grupo Fixas para ${nextMonthLabel}`}
+                  className="shrink-0 bg-gray-900 hover:bg-black text-white px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider shadow-md shadow-gray-900/15 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                >
+                  {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
+                  {replicatingBatch ? 'Replicando...' : 'Replicar todas (Fixas)'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Mobile (block md:hidden) — Área de toque mínima 44px sem interferir nos totalizadores */}
+          <div className="block md:hidden">
+            {activeTab === 'pix' ? (
+              <button
+                type="button"
+                onClick={() => handleOpenBatchModal('pix')}
+                disabled={loading || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
+                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-[11px] uppercase tracking-wider shadow-sm shadow-blue-600/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+              >
+                {replicatingBatch ? <Loader2 size={16} className="animate-spin shrink-0" /> : <Copy size={16} className="shrink-0" />}
+                <span>
+                  {replicatingBatch
+                    ? 'Replicando PIX...'
+                    : pixExpenses.length === 0
+                      ? 'Replicar todas (PIX) · Vazio'
+                      : pendingReplicationCount === 0
+                        ? 'PIX já replicado para o próximo mês'
+                        : `Replicar todas (PIX) · ${pendingReplicationCount}`}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleOpenBatchModal('contas')}
+                disabled={loading || replicatingBatch || expenses.length === 0 || currentMonth.id === -1}
+                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-gray-900 hover:bg-black text-white font-black text-[11px] uppercase tracking-wider shadow-sm shadow-gray-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+              >
+                {replicatingBatch ? <Loader2 size={16} className="animate-spin shrink-0" /> : <Copy size={16} className="shrink-0" />}
+                <span>
+                  {replicatingBatch
+                    ? 'Replicando Fixas...'
+                    : expenses.length === 0
+                      ? 'Replicar todas (Fixas) · Vazio'
+                      : pendingReplicationCount === 0
+                        ? 'Fixas já replicadas para o próximo mês'
+                        : `Replicar todas (Fixas) · ${pendingReplicationCount}`}
+                </span>
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
       {loading ? (
         <div className="py-20 flex flex-col items-center gap-3 text-gray-400">
           <div className="w-8 h-8 border-3 border-green-700 border-t-transparent rounded-full animate-spin"></div>
@@ -674,7 +1040,7 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
           {activeTab === 'contas' ? (
             expenses.length === 0 ? <p className="col-span-full text-center py-20 text-gray-400 font-bold uppercase tracking-widest text-[10px]">Sem despesas fixas.</p> :
             expenses.map(exp => {
-              const isReplicated = replicatedDescriptions.has(exp.descricao);
+              const isReplicated = replicatedDescriptions.has(normalizeDesc(exp.descricao));
               return (
                 <div 
                   key={exp.id} 
@@ -745,7 +1111,7 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
           ) : (
             pixExpenses.length === 0 ? <p className="col-span-full text-center py-20 text-gray-400 font-bold uppercase tracking-widest text-[10px]">Sem despesas via Pix.</p> :
             pixExpenses.map(exp => {
-              const isReplicated = replicatedDescriptions.has(exp.descricao);
+              const isReplicated = replicatedDescriptions.has(normalizeDesc(exp.descricao));
               return (
                 <div 
                   key={exp.id} 
@@ -805,7 +1171,7 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
           <div className="bg-white w-full max-w-sm p-6 rounded-3xl shadow-2xl animate-in zoom-in duration-200">
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-lg font-black text-gray-900 uppercase tracking-tight">{editingId ? 'Editar' : 'Novo Gasto'}</h2>
-              <button onClick={() => setShowModal(false)} className="text-gray-400"><LucideX size={20} /></button>
+              <button type="button" onClick={closeModal} className="text-gray-400 hover:text-gray-600"><LucideX size={20} /></button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -864,29 +1230,63 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
                 </button>
               </div>
               {activeTab === 'pix' && (
-                <div>
-                  <label className="block text-[9px] font-bold text-gray-400 uppercase mb-1.5 tracking-widest">Taxa (%)</label>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[9px] font-bold text-gray-400 uppercase tracking-widest">Taxa PIX (%)</label>
+                    {parseCurrency(formData.val) > 0 && (
+                      <span className="text-[10px] font-black text-blue-700">
+                        Final: {formatCurrency(round2(parseCurrency(formData.val) + parseCurrency(formData.val) * (parseTaxInput(formData.taxInput) / 100)))}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex gap-2">
                     {[3.99, 4.99].map((t) => (
                       <button
                         key={t}
                         type="button"
-                        onClick={() => setFormData({ ...formData, tax: t })}
-                        className={`flex-1 py-2 rounded-xl font-black text-xs border transition-all ${
-                          formData.tax === t 
+                        onClick={() => setFormData({ ...formData, tax: t, taxInput: formatTaxDisplay(t) })}
+                        className={`flex-1 py-2 rounded-xl font-black text-xs border transition-all cursor-pointer ${
+                          Math.abs(formData.tax - t) < 0.001
                             ? 'bg-green-800 text-white border-green-800' 
-                            : 'bg-gray-50 text-gray-400 border-gray-200'
+                            : 'bg-gray-50 text-gray-400 border-gray-200 hover:bg-gray-100'
                         }`}
                       >
-                        {t}%
+                        {formatTaxDisplay(t)}%
                       </button>
                     ))}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={formData.taxInput}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^\d.,]/g, '');
+                        const parsed = parseFloat(raw.replace(',', '.'));
+                        setFormData({
+                          ...formData,
+                          taxInput: raw,
+                          tax: Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : formData.tax
+                        });
+                      }}
+                      onBlur={() => {
+                        const parsed = parseTaxInput(formData.taxInput);
+                        setFormData({
+                          ...formData,
+                          tax: parsed,
+                          taxInput: formatTaxDisplay(parsed)
+                        });
+                      }}
+                      placeholder="4,99"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 pr-9 outline-none focus:border-green-700 font-black text-sm text-gray-900"
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-gray-400 pointer-events-none">%</span>
                   </div>
                 </div>
               )}
               <div className="flex gap-3 pt-3">
-                <button type="button" onClick={() => setShowModal(false)} className="flex-1 bg-gray-100 text-gray-500 font-bold py-3.5 rounded-xl uppercase text-[10px] tracking-widest">Sair</button>
-                <button type="submit" disabled={submitting} className="flex-1 bg-green-800 text-white font-bold py-3.5 rounded-xl shadow-md uppercase text-[10px] tracking-widest disabled:opacity-50">
+                <button type="button" onClick={closeModal} className="flex-1 bg-gray-100 text-gray-500 font-bold py-3.5 rounded-xl uppercase text-[10px] tracking-widest cursor-pointer">Sair</button>
+                <button type="submit" disabled={submitting} className="flex-1 bg-green-800 text-white font-bold py-3.5 rounded-xl shadow-md uppercase text-[10px] tracking-widest disabled:opacity-50 cursor-pointer">
                   {submitting ? 'Salvando...' : 'Salvar'}
                 </button>
               </div>
@@ -1053,6 +1453,88 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* MODAL DE CONFIRMAÇÃO DE REPLICAÇÃO EM LOTE (SEM CONFIRM NATIVO) */}
+      {batchConfirmGroup && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[120] animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 text-center border border-gray-100 animate-in zoom-in duration-200">
+            <div className={`p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mx-auto ${batchConfirmGroup === 'pix' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-900'}`}>
+              <CalendarClock size={24} />
+            </div>
+
+            <div className="space-y-2">
+              <span className={`inline-block text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${batchConfirmGroup === 'pix' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-gray-100 text-gray-700 border border-gray-200'}`}>
+                Grupo {batchModalGroupLabel} (Isolado)
+              </span>
+              <h3 className="text-base font-black text-gray-900 uppercase tracking-tight">
+                Confirmar Replicação em Lote?
+              </h3>
+              <p className="text-xs font-semibold text-gray-500 leading-relaxed">
+                Deseja replicar todas as{' '}
+                <strong className="text-gray-900 font-black">{batchModalPendingCount}</strong>{' '}
+                {batchModalPendingCount === 1 ? 'despesa' : 'despesas'} de{' '}
+                <strong className="text-gray-900 font-black">{batchModalGroupLabel}</strong> para{' '}
+                <strong className="text-gray-900 font-black">{nextMonthLabel}</strong>?
+              </p>
+
+              <div className="bg-blue-50 border border-blue-200/60 p-2.5 rounded-xl text-[10px] font-bold text-blue-800 space-y-1">
+                <p>Todas as despesas replicadas nascerão com status Em Aberto (Pendente).</p>
+                {batchModalAlreadyCount > 0 && (
+                  <p className="text-amber-700">
+                    {batchModalAlreadyCount} {batchModalAlreadyCount === 1 ? 'despesa já existente' : 'despesas já existentes'} no próximo mês {batchModalAlreadyCount === 1 ? 'será ignorada' : 'serão ignoradas'}.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setBatchConfirmGroup(null)}
+                disabled={replicatingBatch}
+                className="min-h-[44px] bg-gray-100 hover:bg-gray-200 text-gray-700 font-extrabold py-3 rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBatchReplication}
+                disabled={replicatingBatch}
+                className={`min-h-[44px] text-white font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed ${
+                  batchConfirmGroup === 'pix'
+                    ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/20'
+                    : 'bg-gray-900 hover:bg-black shadow-gray-900/20'
+                }`}
+              >
+                {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
+                {replicatingBatch ? 'Replicando...' : 'Replicar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST DE NOTIFICAÇÃO (SEM ALERT NATIVO) */}
+      {toast && (
+        <div className={`fixed bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-[200] sm:max-w-sm px-5 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200 ${
+          toast.type === 'error'
+            ? 'bg-red-900 text-white border-red-700'
+            : toast.type === 'success'
+              ? 'bg-emerald-900 text-white border-emerald-700'
+              : 'bg-gray-900 text-white border-gray-700'
+        }`}>
+          {toast.type === 'error' ? (
+            <AlertCircle size={18} className="text-red-400 shrink-0" />
+          ) : toast.type === 'success' ? (
+            <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
+          ) : (
+            <Check size={18} className="text-blue-400 shrink-0" />
+          )}
+          <p className="text-xs font-bold leading-snug">{toast.message}</p>
+          <button onClick={() => setToast(null)} className="ml-auto text-white/60 hover:text-white p-1 cursor-pointer">
+            <LucideX size={15} />
+          </button>
         </div>
       )}
     </div>
