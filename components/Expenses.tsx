@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Receipt, Zap, Trash2, CheckCircle2, Circle, Pencil, X as LucideX, TrendingUp, CalendarClock, Fuel, Plus, AlertTriangle, Copy, Loader2, AlertCircle, Check } from 'lucide-react';
+import { Receipt, Zap, Trash2, CheckCircle2, Circle, Pencil, X as LucideX, TrendingUp, CalendarClock, Fuel, Plus, AlertTriangle, Copy, Loader2, AlertCircle, Check, Percent } from 'lucide-react';
 import { supabaseClient } from '../services/supabase';
 import { Month, Expense, PixExpense, AbastecimentoItem } from '../types';
 
@@ -107,6 +107,11 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   // States para Replicação em Lote (Isolamento Estrito por Grupo)
   const [batchConfirmGroup, setBatchConfirmGroup] = useState<'contas' | 'pix' | null>(null);
   const [replicatingBatch, setReplicatingBatch] = useState<boolean>(false);
+
+  // States para Atualização de Taxa em Lote (Exclusivo Grupo PIX)
+  const [batchTaxConfirm, setBatchTaxConfirm] = useState<3.99 | 4.99 | null>(null);
+  const [updatingBatchTax, setUpdatingBatchTax] = useState<boolean>(false);
+
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
@@ -355,8 +360,74 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
     }
   };
 
+  const handleOpenBatchTaxModal = (tax: 3.99 | 4.99) => {
+    if (loading || updatingBatchTax || replicatingBatch || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
+
+    if (pixExpenses.length === 0) {
+      showToast('Não há despesas no grupo PIX deste mês para recalcular.', 'info');
+      return;
+    }
+
+    setBatchTaxConfirm(tax);
+  };
+
+  const handleConfirmBatchPixTax = async () => {
+    if (batchTaxConfirm === null || updatingBatchTax || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
+
+    const targetTax = batchTaxConfirm;
+    const targetTaxDisplay = `${formatTaxDisplay(targetTax)}%`;
+
+    setUpdatingBatchTax(true);
+    try {
+      // Busca isolada exclusivamente da tabela despesas_pix_credito da competência atual
+      const { data: currentPixRows, error: fetchErr } = await supabaseClient
+        .from('despesas_pix_credito')
+        .select('id, valor_original')
+        .eq('mes_id', currentMonth.id);
+
+      if (fetchErr) throw fetchErr;
+      const rows = currentPixRows || [];
+
+      if (rows.length === 0) {
+        setBatchTaxConfirm(null);
+        showToast('Não há despesas no grupo PIX deste mês para recalcular.', 'info');
+        return;
+      }
+
+      // Atualiza apenas taxa_percentual e valor_final usando sempre valor_original (evita taxa sobre taxa)
+      const updateResults = await Promise.all(
+        rows.map((item: { id: number; valor_original: number }) => {
+          const valOriginal = round2(Number(item.valor_original || 0));
+          const finalVal = round2(valOriginal + valOriginal * (targetTax / 100));
+          return supabaseClient
+            .from('despesas_pix_credito')
+            .update({
+              taxa_percentual: targetTax,
+              valor_final: finalVal
+            })
+            .eq('id', item.id)
+            .eq('mes_id', currentMonth.id);
+        })
+      );
+
+      const firstError = updateResults.find(res => res && res.error)?.error;
+      if (firstError) throw firstError;
+
+      setBatchTaxConfirm(null);
+      await fetchData();
+      showToast(
+        `Taxa de ${targetTaxDisplay} aplicada com sucesso em ${rows.length} ${rows.length === 1 ? 'despesa' : 'despesas'} do grupo PIX.`,
+        'success'
+      );
+    } catch (err: any) {
+      showToast(`Erro ao atualizar taxa em lote no PIX: ${err?.message || 'Falha na operação'}`, 'error');
+    } finally {
+      setUpdatingBatchTax(false);
+    }
+  };
+
   const handleOpenBatchModal = (group: 'contas' | 'pix') => {
-    if (loading || replicatingBatch || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
+    if (loading || replicatingBatch || updatingBatchTax || currentMonth.status === 'fechado' || currentMonth.id === -1) return;
 
     const groupItems = group === 'pix' ? pixExpenses : expenses;
     const groupLabel = group === 'pix' ? 'PIX' : 'Fixas';
@@ -883,6 +954,10 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
   const batchModalAlreadyCount = batchModalItems.length - batchModalPendingCount;
   const batchModalGroupLabel = batchConfirmGroup === 'pix' ? 'PIX' : 'Fixas';
 
+  const allPixSameTax = (targetTax: number) =>
+    pixExpenses.length > 0 &&
+    pixExpenses.every(item => Math.abs(Number(item.taxa_percentual ?? DEFAULT_PIX_TAX) - targetTax) < 0.001);
+
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -962,16 +1037,45 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
               </div>
 
               {activeTab === 'pix' ? (
-                <button
-                  type="button"
-                  onClick={() => handleOpenBatchModal('pix')}
-                  disabled={loading || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
-                  title={pixExpenses.length === 0 ? 'Não há despesas no grupo PIX para replicar' : `Replicar todas as despesas do grupo PIX para ${nextMonthLabel}`}
-                  className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
-                >
-                  {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
-                  {replicatingBatch ? 'Replicando...' : 'Replicar todas (PIX)'}
-                </button>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {/* Controle de Taxa em Lote (Exclusivo PIX - Desktop) */}
+                  <div className="flex items-center gap-1.5 bg-gray-100/90 border border-gray-200 rounded-2xl p-1">
+                    <span className="pl-2 pr-1 text-[10px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1 select-none">
+                      <Percent size={12} className="text-blue-600" />
+                      Taxa:
+                    </span>
+                    {([3.99, 4.99] as const).map((t) => {
+                      const isActive = allPixSameTax(t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => handleOpenBatchTaxModal(t)}
+                          disabled={loading || updatingBatchTax || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
+                          title={pixExpenses.length === 0 ? 'Não há despesas no grupo PIX para recalcular' : `Aplicar taxa de ${formatTaxDisplay(t)}% em todas as despesas PIX deste mês`}
+                          className={`px-3 py-2 rounded-xl font-black text-[11px] tabular-nums transition-all cursor-pointer active:scale-95 disabled:bg-transparent disabled:text-gray-300 disabled:shadow-none disabled:cursor-not-allowed ${
+                            isActive
+                              ? 'bg-emerald-700 text-white shadow-sm'
+                              : 'bg-white text-gray-700 hover:bg-blue-50 hover:text-blue-700 border border-gray-200/70'
+                          }`}
+                        >
+                          {formatTaxDisplay(t)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenBatchModal('pix')}
+                    disabled={loading || replicatingBatch || updatingBatchTax || pixExpenses.length === 0 || currentMonth.id === -1}
+                    title={pixExpenses.length === 0 ? 'Não há despesas no grupo PIX para replicar' : `Replicar todas as despesas do grupo PIX para ${nextMonthLabel}`}
+                    className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-wider shadow-md shadow-blue-600/20 active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                  >
+                    {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
+                    {replicatingBatch ? 'Replicando...' : 'Replicar todas (PIX)'}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -988,25 +1092,54 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
           </div>
 
           {/* Mobile (block md:hidden) — Área de toque mínima 44px sem interferir nos totalizadores */}
-          <div className="block md:hidden">
+          <div className="block md:hidden space-y-2">
             {activeTab === 'pix' ? (
-              <button
-                type="button"
-                onClick={() => handleOpenBatchModal('pix')}
-                disabled={loading || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
-                className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-[11px] uppercase tracking-wider shadow-sm shadow-blue-600/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
-              >
-                {replicatingBatch ? <Loader2 size={16} className="animate-spin shrink-0" /> : <Copy size={16} className="shrink-0" />}
-                <span>
-                  {replicatingBatch
-                    ? 'Replicando PIX...'
-                    : pixExpenses.length === 0
-                      ? 'Replicar todas (PIX) · Vazio'
-                      : pendingReplicationCount === 0
-                        ? 'PIX já replicado para o próximo mês'
-                        : `Replicar todas (PIX) · ${pendingReplicationCount}`}
-                </span>
-              </button>
+              <>
+                {/* Controle de Taxa em Lote (Exclusivo PIX - Mobile) */}
+                <div className="bg-white border border-gray-200 rounded-2xl p-1.5 shadow-sm flex items-center gap-1.5">
+                  <span className="pl-2 pr-1 text-[10px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1 shrink-0 select-none">
+                    <Percent size={13} className="text-blue-600" />
+                    Taxa:
+                  </span>
+                  {([3.99, 4.99] as const).map((t) => {
+                    const isActive = allPixSameTax(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => handleOpenBatchTaxModal(t)}
+                        disabled={loading || updatingBatchTax || replicatingBatch || pixExpenses.length === 0 || currentMonth.id === -1}
+                        className={`flex-1 min-h-[44px] px-3 py-2 rounded-xl font-black text-xs tabular-nums transition-all cursor-pointer active:scale-[0.98] flex items-center justify-center gap-1.5 disabled:bg-gray-100 disabled:text-gray-400 disabled:border-transparent disabled:shadow-none disabled:cursor-not-allowed ${
+                          isActive
+                            ? 'bg-emerald-700 text-white shadow-sm'
+                            : 'bg-gray-50 text-gray-800 border border-gray-200 hover:bg-blue-50 hover:text-blue-700'
+                        }`}
+                      >
+                        {updatingBatchTax && batchTaxConfirm === t && <Loader2 size={14} className="animate-spin shrink-0" />}
+                        {formatTaxDisplay(t)}%
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenBatchModal('pix')}
+                  disabled={loading || replicatingBatch || updatingBatchTax || pixExpenses.length === 0 || currentMonth.id === -1}
+                  className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-[11px] uppercase tracking-wider shadow-sm shadow-blue-600/20 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                >
+                  {replicatingBatch ? <Loader2 size={16} className="animate-spin shrink-0" /> : <Copy size={16} className="shrink-0" />}
+                  <span>
+                    {replicatingBatch
+                      ? 'Replicando PIX...'
+                      : pixExpenses.length === 0
+                        ? 'Replicar todas (PIX) · Vazio'
+                        : pendingReplicationCount === 0
+                          ? 'PIX já replicado para o próximo mês'
+                          : `Replicar todas (PIX) · ${pendingReplicationCount}`}
+                  </span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -1509,6 +1642,58 @@ const Expenses: React.FC<ExpensesProps> = ({ currentMonth, triggerAdd }) => {
               >
                 {replicatingBatch ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />}
                 {replicatingBatch ? 'Replicando...' : 'Replicar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMAÇÃO DE TAXA EM LOTE NO PIX (SEM CONFIRM NATIVO) */}
+      {batchTaxConfirm !== null && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-[120] animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-5 text-center border border-gray-100 animate-in zoom-in duration-200">
+            <div className="p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mx-auto bg-emerald-100 text-emerald-700">
+              <Percent size={24} />
+            </div>
+
+            <div className="space-y-2">
+              <span className="inline-block text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                Grupo PIX (Isolado)
+              </span>
+              <h3 className="text-base font-black text-gray-900 uppercase tracking-tight">
+                Aplicar Taxa em Lote?
+              </h3>
+              <p className="text-xs font-semibold text-gray-500 leading-relaxed">
+                Deseja aplicar a taxa de{' '}
+                <strong className="text-gray-900 font-black tabular-nums">{formatTaxDisplay(batchTaxConfirm)}%</strong>{' '}
+                e recalcular todas as{' '}
+                <strong className="text-gray-900 font-black tabular-nums">{pixExpenses.length}</strong>{' '}
+                despesas do grupo PIX deste mês?
+              </p>
+
+              <div className="bg-blue-50 border border-blue-200/60 p-2.5 rounded-xl text-[10px] font-bold text-blue-800 space-y-1">
+                <p>O recálculo utiliza sempre o valor base original de cada despesa (sem taxa sobre taxa).</p>
+                <p className="text-gray-600">Você continuará podendo ajustar a taxa individualmente em cada despesa.</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setBatchTaxConfirm(null)}
+                disabled={updatingBatchTax}
+                className="min-h-[44px] bg-gray-100 hover:bg-gray-200 text-gray-700 font-extrabold py-3 rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBatchPixTax}
+                disabled={updatingBatchTax}
+                className="min-h-[44px] bg-emerald-700 hover:bg-emerald-800 text-white font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg shadow-emerald-700/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {updatingBatchTax ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                {updatingBatchTax ? 'Aplicando...' : 'Confirmar'}
               </button>
             </div>
           </div>
