@@ -17,7 +17,8 @@ import {
   ShoppingBag,
   ChevronUp,
   FileText,
-  HandCoins
+  HandCoins,
+  ChevronRight
 } from 'lucide-react';
 import { supabaseClient } from './services/supabase';
 import { Month } from './types';
@@ -256,16 +257,17 @@ const App: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 backdrop-blur-md z-30 lg:hidden" onClick={() => setIsSidebarOpen(false)} />
       )}
       {/* Navegação Lateral */}
-      <aside className={`fixed inset-y-0 left-0 z-40 w-full lg:w-72 bg-gray-900 border-r border-gray-950 lg:border-r-0 lg:shadow-[4px_0_24px_rgba(0,0,0,0.18)] transform transition-transform duration-500 ease-in-out lg:relative lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex flex-col h-full p-6 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] lg:pt-8 lg:pb-8 lg:pl-6 lg:pr-0 overflow-y-auto overflow-x-hidden no-scrollbar">
-          <div className="flex items-center justify-between lg:justify-start gap-4 mb-8 lg:mb-12 lg:pr-6">
-            <div className="flex items-center gap-4">
-              <div className="bg-white text-gray-900 p-3 rounded-[1.2rem] lg:rounded-2xl shadow-xl lg:shadow-lg lg:border lg:border-white/20">
-                <Wallet size={24} />
+      <aside className={`fixed inset-y-0 left-0 z-40 w-full bg-gray-900 border-r border-gray-950 lg:w-[272px] lg:shrink-0 lg:bg-gradient-to-b lg:from-[#0c162d] lg:via-[#0f1d3a] lg:to-[#091122] lg:border-r lg:border-blue-300/15 lg:shadow-[6px_0_28px_rgba(9,17,34,0.28)] transform transition-transform duration-500 ease-in-out lg:relative lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex flex-col h-full p-6 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] lg:px-4 lg:py-6 overflow-y-auto overflow-x-hidden no-scrollbar">
+          {/* Topo / Identidade */}
+          <div className="flex items-center justify-between lg:justify-start gap-3.5 mb-8 lg:mb-7 lg:px-2 lg:pb-5 lg:border-b lg:border-blue-300/10">
+            <div className="flex items-center gap-3.5">
+              <div className="bg-white text-gray-900 lg:bg-gradient-to-br lg:from-blue-500 lg:to-indigo-600 lg:text-white p-3 lg:p-2.5 rounded-[1.2rem] lg:rounded-xl shadow-xl lg:shadow-lg lg:shadow-blue-950/50 lg:ring-1 lg:ring-blue-300/30">
+                <Wallet size={24} className="lg:w-5 lg:h-5" />
               </div>
-              <div>
-                <span className="text-2xl font-black tracking-tighter uppercase block leading-none text-white">M&D</span>
-                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">Finanças</span>
+              <div className="min-w-0">
+                <span className="text-2xl lg:text-lg font-black tracking-tighter lg:tracking-tight uppercase block leading-none text-white">M&D</span>
+                <span className="text-[10px] font-black lg:font-bold text-gray-400 lg:text-blue-200/60 uppercase tracking-widest leading-none mt-1 block">Finanças</span>
               </div>
             </div>
             {/* Botão de fechar no mobile */}
@@ -274,34 +276,49 @@ const App: React.FC = () => {
             </button>
           </div>
 
-          <nav className="flex-1 space-y-8">
+          <nav className="flex-1 space-y-8 lg:space-y-5">
             <div>
-              <p className="text-[10px] font-black text-gray-400/60 uppercase tracking-[0.2em] mb-4 ml-3 lg:pr-6">Principal</p>
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-3">
-                <NavItem icon={<LayoutDashboard size={20} />} label="Dashboard" active={view === 'overview'} onClick={() => handleNavigate('overview')} />
-                <NavItem icon={<ShoppingBag size={20} />} label="Gastos" active={view === 'gastos'} onClick={() => handleNavigate('gastos')} />
-                <NavItem icon={<Receipt size={20} />} label="Despesas" active={view === 'expenses'} onClick={() => handleNavigate('expenses')} />
-                <NavItem icon={<TrendingUp size={20} />} label="Receitas" active={view === 'revenue'} onClick={() => handleNavigate('revenue')} />
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Principal</p>
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
+                <NavItem icon={<LayoutDashboard size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Dashboard" active={view === 'overview'} onClick={() => handleNavigate('overview')} />
+                <NavItem icon={<ShoppingBag size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Gastos" active={view === 'gastos'} onClick={() => handleNavigate('gastos')} />
+                <NavItem icon={<Receipt size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Despesas" active={view === 'expenses'} onClick={() => handleNavigate('expenses')} />
+                <NavItem icon={<TrendingUp size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Receitas" active={view === 'revenue'} onClick={() => handleNavigate('revenue')} />
               </div>
             </div>
             
-            <div>
-              <p className="text-[10px] font-black text-gray-400/60 uppercase tracking-[0.2em] mb-4 ml-3 lg:pr-6">Gestão</p>
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-3">
-                <NavItem icon={<Banknote size={20} />} label="Cartões" active={view === 'banks'} onClick={() => handleNavigate('banks')} />
-                <NavItem icon={<CalendarClock size={20} />} label="Parcelas" active={view === 'installments'} onClick={() => handleNavigate('installments')} />
-                <NavItem icon={<HandCoins size={20} />} label="Contas a Receber" active={view === 'receivables'} onClick={() => handleNavigate('receivables')} />
+            <div className="lg:pt-4 lg:border-t lg:border-blue-300/10">
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Gestão</p>
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
+                <NavItem icon={<Banknote size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Cartões" active={view === 'banks'} onClick={() => handleNavigate('banks')} />
+                <NavItem icon={<CalendarClock size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Parcelas" active={view === 'installments'} onClick={() => handleNavigate('installments')} />
+                <NavItem icon={<HandCoins size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Contas a Receber" active={view === 'receivables'} onClick={() => handleNavigate('receivables')} />
               </div>
             </div>
             
-            <div>
-              <p className="text-[10px] font-black text-gray-400/60 uppercase tracking-[0.2em] mb-4 ml-3 lg:pr-6">Extras</p>
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-3">
-                <NavItem icon={<Clock size={20} />} label="Arquivo" active={view === 'closing'} onClick={() => handleNavigate('closing')} />
-                <NavItem icon={<CalcIcon size={20} />} label="Calculadora" active={view === 'calculator'} onClick={() => handleNavigate('calculator')} />
+            <div className="lg:pt-4 lg:border-t lg:border-blue-300/10">
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Extras</p>
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
+                <NavItem icon={<Clock size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Arquivo" active={view === 'closing'} onClick={() => handleNavigate('closing')} />
+                <NavItem icon={<CalcIcon size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Calculadora" active={view === 'calculator'} onClick={() => handleNavigate('calculator')} />
               </div>
             </div>
           </nav>
+
+          {/* Rodapé de Perfil (Exclusivo Desktop) */}
+          <div className="hidden lg:block mt-6 pt-4 border-t border-blue-300/10">
+            <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-blue-300/[0.06] border border-blue-300/10">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500/90 to-indigo-600 flex items-center justify-center text-white text-xs font-black tracking-tight shrink-0 ring-2 ring-blue-300/20">
+                MD
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white leading-tight truncate">Mathews & Débora</p>
+                <p className="text-[10px] font-medium text-blue-200/60 leading-tight truncate mt-0.5 uppercase tracking-wider">
+                  {activeMonth ? `${activeMonth.nome} ${activeMonth.ano}` : 'Finanças Pessoais'}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -592,31 +609,44 @@ interface NavItemProps {
 }
 
 const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick }) => (
-  <div className="relative">
-    <button 
+  <div className="relative group">
+    {/* Indicador lateral de item ativo (Exclusivo Desktop) */}
+    {active && (
+      <span
+        aria-hidden="true"
+        className="hidden lg:block absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-blue-400 shadow-[0_0_12px_rgba(96,165,250,0.7)] pointer-events-none z-10"
+      />
+    )}
+    <button
+      type="button"
       onClick={onClick}
-      className={`w-full flex flex-col lg:flex-row items-center lg:items-center lg:gap-4 px-4 py-4 lg:px-6 lg:py-4 rounded-2xl transition-all duration-300 font-bold ${
-        active 
-          ? 'bg-white text-gray-900 shadow-xl shadow-gray-950/40 lg:bg-[#F8F9FA] lg:text-gray-900 lg:shadow-none lg:rounded-l-2xl lg:rounded-r-none lg:mr-0' 
-          : 'text-white hover:bg-white/10 hover:text-white lg:text-gray-400 lg:hover:text-white lg:hover:bg-white/5 lg:mr-6 lg:rounded-2xl'
+      className={`w-full flex flex-col lg:flex-row items-center lg:gap-3 px-4 py-4 lg:px-3.5 lg:py-2.5 rounded-2xl lg:rounded-xl transition-all duration-200 font-bold cursor-pointer ${
+        active
+          ? 'bg-white text-gray-900 shadow-xl shadow-gray-950/40 lg:bg-blue-500/15 lg:text-white lg:shadow-none lg:ring-1 lg:ring-blue-400/25'
+          : 'text-white hover:bg-white/10 hover:text-white lg:text-blue-100/70 lg:hover:text-white lg:hover:bg-blue-300/[0.08]'
       }`}
     >
-      <span className={`${active ? 'text-gray-900' : 'text-white lg:text-gray-400 lg:group-hover:text-white'} mb-2 lg:mb-0 transition-colors`}>{icon}</span>
-      <span className="uppercase tracking-widest text-[8px] lg:text-xs font-black text-center lg:text-left">{label}</span>
+      <span
+        className={`mb-2 lg:mb-0 transition-colors shrink-0 ${
+          active
+            ? 'text-gray-900 lg:text-blue-400'
+            : 'text-white lg:text-blue-200/55 lg:group-hover:text-blue-300'
+        }`}
+      >
+        {icon}
+      </span>
+      <span className="uppercase tracking-widest text-[8px] lg:normal-case lg:tracking-normal lg:text-[13px] font-black lg:font-semibold text-center lg:text-left lg:flex-1 lg:truncate">
+        {label}
+      </span>
+      <ChevronRight
+        size={14}
+        className={`hidden lg:block shrink-0 transition-all duration-200 ${
+          active
+            ? 'text-blue-300/90 opacity-100 translate-x-0'
+            : 'text-blue-200/40 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0'
+        }`}
+      />
     </button>
-    {/* Efeito de fusão visual com a tela de conteúdo (curvas côncavas) - Exclusivo Desktop */}
-    {active && (
-      <>
-        {/* Curva côncava superior */}
-        <svg className="hidden lg:block absolute -top-4 right-0 w-4 h-4 text-[#F8F9FA] pointer-events-none z-10" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M16 0 A 16 16 0 0 0 0 16 L 16 16 Z" />
-        </svg>
-        {/* Curva côncava inferior */}
-        <svg className="hidden lg:block absolute -bottom-4 right-0 w-4 h-4 text-[#F8F9FA] pointer-events-none z-10" viewBox="0 0 16 16" fill="currentColor">
-          <path d="M16 16 A 16 16 0 0 0 0 0 L 16 0 Z" />
-        </svg>
-      </>
-    )}
   </div>
 );
 
