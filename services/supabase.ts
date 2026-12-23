@@ -6,6 +6,9 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 const rawSupabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// Cliente direto (sem fallback silencioso) para operações que exigem confirmação real do Supabase
+export const directSupabaseClient = rawSupabase;
+
 // Default seed/starter data for resilient offline storage
 export const DEFAULT_BANCOS = [
   { id: 1, nome: "American Express", cor: "#0070CD" },
@@ -122,6 +125,23 @@ const getLocalDB = (): Record<string, any[]> => {
         parsed.contas_receber_parcelas = [];
         saveLocalDB(parsed);
       }
+      if (parsed && !Array.isArray(parsed.pj_fator_r_mensal)) {
+        parsed.pj_fator_r_mensal = [];
+        saveLocalDB(parsed);
+      }
+      if (parsed && !Array.isArray(parsed.pj_fator_r_base)) {
+        parsed.pj_fator_r_base = [
+          {
+            id: 1,
+            codigo: "inicial_12m",
+            mes_inicio: "2026-12",
+            faturamento_acumulado: 74016.6,
+            pro_labore_acumulado: 22540.6,
+            observacao: "Base histórica inicial (12 meses anteriores a dezembro/2026)"
+          }
+        ];
+        saveLocalDB(parsed);
+      }
       return parsed;
     } catch (e) {
       console.error("Erro parsing fallback Local Storage DB:", e);
@@ -140,6 +160,17 @@ const getLocalDB = (): Record<string, any[]> => {
     gastos_itens: [],
     contas_receber_vendas: [],
     contas_receber_parcelas: [],
+    pj_fator_r_mensal: [],
+    pj_fator_r_base: [
+      {
+        id: 1,
+        codigo: "inicial_12m",
+        mes_inicio: "2026-12",
+        faturamento_acumulado: 74016.6,
+        pro_labore_acumulado: 22540.6,
+        observacao: "Base histórica inicial (12 meses anteriores a dezembro/2026)"
+      }
+    ],
     configuracoes: [{ id: 1, chave: "taxa_pix", valor: "4.99" }]
   };
   saveLocalDB(newDB);
@@ -213,6 +244,8 @@ const executeOfflineQuery = async (steps: ChainStep[], tableName: string): Promi
   let isMaybeSingle = false;
   let updatePayload: any = null;
   let insertPayloads: any[] = [];
+  let upsertPayloads: any[] = [];
+  let upsertConflictCols: string[] = [];
   let isDelete = false;
 
   for (const step of steps) {
@@ -231,11 +264,56 @@ const executeOfflineQuery = async (steps: ChainStep[], tableName: string): Promi
     } else if (step.method === 'insert') {
       const payload = step.args[0];
       insertPayloads = Array.isArray(payload) ? payload : [payload];
+    } else if (step.method === 'upsert') {
+      const payload = step.args[0];
+      const opts = step.args[1] || {};
+      upsertPayloads = Array.isArray(payload) ? payload : [payload];
+      upsertConflictCols = opts.onConflict
+        ? String(opts.onConflict).split(',').map((c) => c.trim()).filter(Boolean)
+        : ['id'];
     } else if (step.method === 'update') {
       updatePayload = step.args[0];
     } else if (step.method === 'delete') {
       isDelete = true;
     }
+  }
+
+  // Upserts (insere ou sobrescreve pela chave de conflito)
+  if (upsertPayloads.length > 0) {
+    let nextId = Math.max(...data.map((r: any) => typeof r.id === 'number' ? r.id : 0), 0) + 1;
+    const upsertedRows: any[] = [];
+
+    for (const p of upsertPayloads) {
+      const existingIdx = data.findIndex((row: any) =>
+        upsertConflictCols.every((col) => p[col] !== undefined && row[col] == p[col])
+      );
+      if (existingIdx >= 0) {
+        const updatedRow = {
+          ...data[existingIdx],
+          ...p,
+          updated_at: p.updated_at || new Date().toISOString()
+        };
+        data[existingIdx] = updatedRow;
+        upsertedRows.push(updatedRow);
+      } else {
+        const newRow = {
+          id: nextId++,
+          criado_em: new Date().toISOString(),
+          ...p
+        };
+        data.push(newRow);
+        upsertedRows.push(newRow);
+      }
+    }
+
+    db[tableName] = data;
+    saveLocalDB(db);
+
+    const returnedData = isSingle || isMaybeSingle ? upsertedRows[0] : upsertedRows;
+    return {
+      data: returnedData,
+      error: null
+    };
   }
 
   // Inserções
