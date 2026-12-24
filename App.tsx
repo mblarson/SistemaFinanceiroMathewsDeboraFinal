@@ -257,17 +257,17 @@ const App: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 backdrop-blur-md z-30 lg:hidden" onClick={() => setIsSidebarOpen(false)} />
       )}
       {/* Navegação Lateral */}
-      <aside className={`fixed inset-y-0 left-0 z-40 w-full bg-gray-900 border-r border-gray-950 lg:w-[272px] lg:shrink-0 lg:bg-gradient-to-b lg:from-[#0c162d] lg:via-[#0f1d3a] lg:to-[#091122] lg:border-r lg:border-blue-300/15 lg:shadow-[6px_0_28px_rgba(9,17,34,0.28)] transform transition-transform duration-500 ease-in-out lg:relative lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 w-full bg-gray-900 border-r border-gray-950 lg:w-[272px] lg:shrink-0 lg:bg-gradient-to-b lg:from-[#182942]/[0.92] lg:via-[#0d1520]/[0.86] lg:to-[#070c13]/[0.96] lg:backdrop-blur-xl lg:border-r lg:border-white/10 lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.10),8px_0_32px_rgba(5,9,15,0.42)] transform transition-transform duration-500 ease-in-out lg:relative lg:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex flex-col h-full p-6 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] lg:px-4 lg:py-6 overflow-y-auto overflow-x-hidden no-scrollbar">
           {/* Topo / Identidade */}
-          <div className="flex items-center justify-between lg:justify-start gap-3.5 mb-8 lg:mb-7 lg:px-2 lg:pb-5 lg:border-b lg:border-blue-300/10">
+          <div className="flex items-center justify-between lg:justify-start gap-3.5 mb-8 lg:mb-7 lg:px-2 lg:pb-5 lg:border-b lg:border-white/10">
             <div className="flex items-center gap-3.5">
-              <div className="bg-white text-gray-900 lg:bg-gradient-to-br lg:from-blue-500 lg:to-indigo-600 lg:text-white p-3 lg:p-2.5 rounded-[1.2rem] lg:rounded-xl shadow-xl lg:shadow-lg lg:shadow-blue-950/50 lg:ring-1 lg:ring-blue-300/30">
+              <div className="bg-white text-gray-900 lg:bg-white/10 lg:text-white lg:backdrop-blur-md p-3 lg:p-2.5 rounded-[1.2rem] lg:rounded-xl shadow-xl lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] lg:ring-1 lg:ring-white/15">
                 <Wallet size={24} className="lg:w-5 lg:h-5" />
               </div>
               <div className="min-w-0">
                 <span className="text-2xl lg:text-lg font-black tracking-tighter lg:tracking-tight uppercase block leading-none text-white">M&D</span>
-                <span className="text-[10px] font-black lg:font-bold text-gray-400 lg:text-blue-200/60 uppercase tracking-widest leading-none mt-1 block">Finanças</span>
+                <span className="text-[10px] font-black lg:font-bold text-gray-400 lg:text-slate-300/65 uppercase tracking-widest leading-none mt-1 block">Finanças</span>
               </div>
             </div>
             {/* Botão de fechar no mobile */}
@@ -278,7 +278,7 @@ const App: React.FC = () => {
 
           <nav className="flex-1 space-y-8 lg:space-y-5">
             <div>
-              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Principal</p>
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-slate-300/50 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Principal</p>
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
                 <NavItem icon={<LayoutDashboard size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Dashboard" active={view === 'overview'} onClick={() => handleNavigate('overview')} />
                 <NavItem icon={<ShoppingBag size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Gastos" active={view === 'gastos'} onClick={() => handleNavigate('gastos')} />
@@ -287,8 +287,8 @@ const App: React.FC = () => {
               </div>
             </div>
             
-            <div className="lg:pt-4 lg:border-t lg:border-blue-300/10">
-              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Gestão</p>
+            <div className="lg:pt-4 lg:border-t lg:border-white/10">
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-slate-300/50 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Gestão</p>
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
                 <NavItem icon={<Banknote size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Cartões" active={view === 'banks'} onClick={() => handleNavigate('banks')} />
                 <NavItem icon={<CalendarClock size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Parcelas" active={view === 'installments'} onClick={() => handleNavigate('installments')} />
@@ -296,8 +296,8 @@ const App: React.FC = () => {
               </div>
             </div>
             
-            <div className="lg:pt-4 lg:border-t lg:border-blue-300/10">
-              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-blue-200/45 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Extras</p>
+            <div className="lg:pt-4 lg:border-t lg:border-white/10">
+              <p className="text-[10px] font-black lg:font-bold text-gray-400/60 lg:text-slate-300/50 uppercase tracking-[0.2em] mb-4 lg:mb-2 ml-3 lg:ml-2.5">Extras</p>
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-1">
                 <NavItem icon={<Clock size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Arquivo" active={view === 'closing'} onClick={() => handleNavigate('closing')} />
                 <NavItem icon={<CalcIcon size={20} className="lg:w-[18px] lg:h-[18px]" />} label="Calculadora" active={view === 'calculator'} onClick={() => handleNavigate('calculator')} />
@@ -306,14 +306,14 @@ const App: React.FC = () => {
           </nav>
 
           {/* Rodapé de Perfil (Exclusivo Desktop) */}
-          <div className="hidden lg:block mt-6 pt-4 border-t border-blue-300/10">
-            <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-blue-300/[0.06] border border-blue-300/10">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500/90 to-indigo-600 flex items-center justify-center text-white text-xs font-black tracking-tight shrink-0 ring-2 ring-blue-300/20">
+          <div className="hidden lg:block mt-6 pt-4 border-t border-white/10">
+            <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/[0.05] border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <div className="w-9 h-9 rounded-full bg-white/12 flex items-center justify-center text-white text-xs font-black tracking-tight shrink-0 ring-1 ring-white/20">
                 MD
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-white leading-tight truncate">Mathews & Débora</p>
-                <p className="text-[10px] font-medium text-blue-200/60 leading-tight truncate mt-0.5 uppercase tracking-wider">
+                <p className="text-[10px] font-medium text-slate-300/65 leading-tight truncate mt-0.5 uppercase tracking-wider">
                   {activeMonth ? `${activeMonth.nome} ${activeMonth.ano}` : 'Finanças Pessoais'}
                 </p>
               </div>
@@ -614,7 +614,7 @@ const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick }) => (
     {active && (
       <span
         aria-hidden="true"
-        className="hidden lg:block absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-blue-400 shadow-[0_0_12px_rgba(96,165,250,0.7)] pointer-events-none z-10"
+        className="hidden lg:block absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full bg-slate-200 shadow-[0_0_12px_rgba(226,232,240,0.55)] pointer-events-none z-10"
       />
     )}
     <button
@@ -622,15 +622,15 @@ const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick }) => (
       onClick={onClick}
       className={`w-full flex flex-col lg:flex-row items-center lg:gap-3 px-4 py-4 lg:px-3.5 lg:py-2.5 rounded-2xl lg:rounded-xl transition-all duration-200 font-bold cursor-pointer ${
         active
-          ? 'bg-white text-gray-900 shadow-xl shadow-gray-950/40 lg:bg-blue-500/15 lg:text-white lg:shadow-none lg:ring-1 lg:ring-blue-400/25'
-          : 'text-white hover:bg-white/10 hover:text-white lg:text-blue-100/70 lg:hover:text-white lg:hover:bg-blue-300/[0.08]'
+          ? 'bg-white text-gray-900 shadow-xl shadow-gray-950/40 lg:bg-white/[0.10] lg:text-white lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] lg:ring-1 lg:ring-white/15'
+          : 'text-white hover:bg-white/10 hover:text-white lg:text-slate-300/75 lg:hover:text-white lg:hover:bg-white/[0.06]'
       }`}
     >
       <span
         className={`mb-2 lg:mb-0 transition-colors shrink-0 ${
           active
-            ? 'text-gray-900 lg:text-blue-400'
-            : 'text-white lg:text-blue-200/55 lg:group-hover:text-blue-300'
+            ? 'text-gray-900 lg:text-white'
+            : 'text-white lg:text-slate-300/60 lg:group-hover:text-slate-100'
         }`}
       >
         {icon}
@@ -642,8 +642,8 @@ const NavItem: React.FC<NavItemProps> = ({ icon, label, active, onClick }) => (
         size={14}
         className={`hidden lg:block shrink-0 transition-all duration-200 ${
           active
-            ? 'text-blue-300/90 opacity-100 translate-x-0'
-            : 'text-blue-200/40 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0'
+            ? 'text-slate-200/90 opacity-100 translate-x-0'
+            : 'text-slate-300/45 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0'
         }`}
       />
     </button>
